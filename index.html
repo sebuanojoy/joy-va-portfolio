@@ -1138,20 +1138,21 @@ async function attachMockFile(i, f){
   }catch(err){ toast("Upload failed" + (err && err.code ? " (" + err.code + ")" : "") + ". Try a smaller file."); }
 }
 async function fileBytes(file){
-  const canUseWorkbookAsset = file.wrapped && /\.(xlsx|xls)$/i.test(file.name) && !/[\\/]/.test(file.name);
-  let res;
-  try{ res = await fetch(file.url); }
-  catch(err){ if(!canUseWorkbookAsset) throw err; }
-  if(!res || !res.ok){
-    if(!canUseWorkbookAsset) throw new Error("fetch");
-    const names = [file.name, file.name.replace(/ /g, "_")];
-    for(const name of names){
-      res = await fetch("assets/" + encodeURIComponent(name));
-      if(res.ok) return new Uint8Array(await res.arrayBuffer());
-    }
-    throw new Error("fetch");
-  }
-  if(file.wrapped){ const j = await res.json(); return bufFromB64(j.b64); }
+  const staticFiles = {
+    "Sebuano_EA_VA_Portfolio_LEAD GENERATION TRACKER.xlsx":"assets/Sebuano_EA_VA_Portfolio_LEAD GENERATION TRACKER.xlsx",
+    "Sebuano_EA_VA_Portfolio_ADMIN TASK TRACKER.xlsx":"assets/Sebuano_EA_VA_Portfolio_ADMIN TASK TRACKER.xlsx",
+    "Sebuano_EA_VA_Portfolio_DATA CLEANUP.xlsx":"assets/Sebuano_EA_VA_Portfolio_DATA CLEANUP.xlsx",
+    "Sebuano_EA_VA_Portfolio_DATA ENTRY.xlsx":"assets/Sebuano_EA_VA_Portfolio_DATA_ENTRY.xlsx",
+    "Sebuano_EA_VA_Portfolio_CALENDAR MANAGEMENT.xlsx":"assets/Sebuano_EA_VA_Portfolio_CALENDAR_MANAGEMENT.xlsx",
+    "Sebuano_EA_VA_Portfolio_EMAIL MANAGEMENT.xlsx":"assets/Sebuano_EA_VA_Portfolio_EMAIL MANAGEMENT.xlsx",
+    "Sebuano_EA_VA_Portfolio_ONLINE RESEARCH.xlsx":"assets/Sebuano_EA_VA_Portfolio_ONLINE_RESEARCH.xlsx",
+    "Sebuano_EA_VA_Portfolio_SOC MED MANAGEMENT.xlsx":"assets/Sebuano_EA_VA_Portfolio_SOC_MED_MANAGEMENT.xlsx"
+  };
+  const staticUrl = staticFiles[file.name];
+  const useStatic = !!(staticUrl && file.wrapped && /^assets\/[a-f0-9]{32}\.json$/i.test(file.url || ""));
+  const res = await fetch(useStatic ? staticUrl : file.url);
+  if(!res.ok) throw new Error("fetch");
+  if(file.wrapped && !useStatic){ const j = await res.json(); return bufFromB64(j.b64); }
   return new Uint8Array(await res.arrayBuffer());
 }
 const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -1192,30 +1193,26 @@ function renderSheet(box, bytes, isCsv){
   show(wb.SheetNames[0]);
 }
 async function downloadFile(file){
-  let bytes;
   try{
-    bytes = await fileBytes(file);
+    const bytes = await fileBytes(file);
+    if(typeof claude !== "undefined" && claude.use){
+      const d = await claude.use("downloads");
+      if(d){ await d.save({filename: file.name, data: new Blob([bytes])}); return; }
+    }
+    const mime = {
+      xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      xls:"application/vnd.ms-excel", csv:"text/csv", pdf:"application/pdf",
+      png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg"
+    }[extOf(file.name)] || "application/octet-stream";
+    const url = URL.createObjectURL(new Blob([bytes], {type:mime}));
+    const a = document.createElement("a"); a.href = url; a.download = file.name; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }catch(err){
     const c = err && err.code;
     if(c === "declined") return;
     toast(c === "rejected_extension" ? "This file type can't be downloaded here" : "The download didn't start. Try again.");
-    return;
   }
-  const data = new Blob([bytes], {type: file.mime || "application/octet-stream"});
-  if(typeof claude !== "undefined" && typeof claude.use === "function"){
-    try{
-      const d = await claude.use("downloads");
-      if(d){ await d.save({filename: file.name, data}); return; }
-    }catch(err){
-      const c = err && err.code;
-      if(c === "declined") return;
-      if(c === "rejected_extension"){ toast("This file type can't be downloaded here"); return; }
-    }
-  }
-  const url = URL.createObjectURL(data);
-  const a = document.createElement("a"); a.href = url; a.download = file.name; a.hidden = true;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function openMock(i){
   const m = S.mock[i]; const f = m.file; const k = fileKind(f);
