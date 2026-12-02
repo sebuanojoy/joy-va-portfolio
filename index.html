@@ -1341,11 +1341,13 @@ function renderSheet(box, bytes, isCsv){
   show(wb.SheetNames[0]);
 }
 async function downloadFile(file){
-  const d = await claude.use("downloads");
-  if(!d){ toast("Downloading isn't available in this view"); return; }
   try{
     const bytes = await fileBytes(file);
-    await d.save({filename: file.name, data: new Blob([bytes])});
+    const d = window.claude && typeof window.claude.use === "function" ? await window.claude.use("downloads") : null;
+    if(d){ await d.save({filename: file.name, data: new Blob([bytes])}); return; }
+    const url = URL.createObjectURL(new Blob([bytes]));
+    const a = document.createElement("a"); a.href = url; a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }catch(err){
     const c = err && err.code;
     if(c === "declined") return;
